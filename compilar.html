@@ -116,11 +116,15 @@
       ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, $('puntos').width, $('puntos').height);
       ctx.fillStyle = '#ff3d00';
       for (const pt of pts) { ctx.beginPath(); ctx.arc(pt.x * escala, pt.y * escala, 4, 0, Math.PI * 2); ctx.fill(); }
+      // Dos medidas: detección (encontrar la lámina) y seguimiento (mantener la maqueta quieta)
       const n = pts.length;
+      const seg = lista[0].trackingData?.[0]?.points?.length || 0;
+      const datos = `${n} puntos de detección, ${seg} de seguimiento`;
       const cal = $('calidad');
-      if (n >= 250) { cal.textContent = `Buena imagen (${n} puntos).`; cal.className = 'calidad bien'; }
-      else if (n >= 100) { cal.textContent = `Imagen aceptable (${n} puntos). Funcionará, pero con más detalle sería más estable.`; cal.className = 'calidad regular'; }
-      else { cal.textContent = `Pocos puntos (${n}). El móvil puede tener problemas para reconocerla; prueba con una imagen con más detalle y contraste.`; cal.className = 'calidad mal'; }
+      if (n >= 250 && seg >= 15) { cal.textContent = `Buena imagen (${datos}).`; cal.className = 'calidad bien'; }
+      else if (n >= 100 && seg >= 6) { cal.textContent = `Imagen aceptable (${datos}). Funcionará, pero con más detalle y contraste sería más estable.`; cal.className = 'calidad regular'; }
+      else if (seg < 6) { cal.textContent = `Imagen poco adecuada (${datos}). El móvil puede encontrarla, pero la maqueta temblará o se perderá. Usa líneas más gruesas y rellena zonas con tonos o tramas distintos.`; cal.className = 'calidad mal'; }
+      else { cal.textContent = `Pocos puntos (${datos}). El móvil puede tener problemas para reconocerla; prueba con una imagen con más detalle y contraste.`; cal.className = 'calidad mal'; }
 
       descargar(new Blob([buffer]), 'targets.mind');
       const png = await (await fetch(imagen.src)).blob();
