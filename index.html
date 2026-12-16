@@ -156,7 +156,16 @@
       giroInicial: 0,    // grados, para orientar el edificio respecto a la lámina
       zocalo: true,      // añade una base bajo el modelo, como en una maqueta física
       colorZocalo: 0xd8c3a5,
+      // Suavizado del seguimiento (filtro One Euro de MindAR):
+      //  minCF: cuánto se suaviza con el móvil quieto (más bajo = menos temblor, más retraso)
+      //  beta:  cuánto deja de suavizar al moverse (más alto = sigue antes al movimiento)
+      // Se pueden probar otros valores sin editar: index.html?minCF=0.001&beta=1000
+      minCF: 0.001,
+      beta: 1000,
     };
+    const parametros = new URLSearchParams(location.search);
+    if (parametros.has('minCF')) AJUSTES.minCF = Number(parametros.get('minCF'));
+    if (parametros.has('beta')) AJUSTES.beta = Number(parametros.get('beta'));
     // =====================================================================
 
     const $ = (id) => document.getElementById(id);
@@ -464,14 +473,16 @@
         container: $('escena'),
         imageTargetSrc: AJUSTES.marcador,
         uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-        filterMinCF: 0.0001, filterBeta: 0.001, // suaviza el temblor
+        filterMinCF: AJUSTES.minCF, filterBeta: AJUSTES.beta,
         warmupTolerance: 3, missTolerance: 8,
       });
+      window.__maqueta = { mindar }; // para pruebas desde la consola
       const { renderer, scene, camera } = mindar;
       prepararRenderer(renderer, scene);
 
       const { objeto, provisional } = await cargarModelo();
       const ancla = mindar.addAnchor(0);
+      window.__maqueta.ancla = ancla;
 
       // En el ancla, la imagen ocupa el plano XY (ancho = 1) y Z sale de la lámina.
       // Giramos para que la "Y arriba" del modelo apunte hacia fuera de la lámina.

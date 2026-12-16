@@ -33,6 +33,7 @@ Al principio del `<script>` de `index.html` hay un bloque `AJUSTES`:
 - `giroInicial`: grados para orientar el edificio respecto a la lámina.
 - `altura`: eleva la maqueta sobre la hoja.
 - `zocalo`: `true` / `false` para la base de maqueta.
+- `minCF`, `beta`: suavizado del seguimiento. Los valores por defecto (`0.001` y `1000`) siguen al móvil sin retraso y quitan el temblor cuando está quieto. Se pueden probar otros sin editar nada, añadiendo a la dirección `?minCF=0.001&beta=1000`.
 
 ## 3. Usar tu propia imagen como marcador
 
