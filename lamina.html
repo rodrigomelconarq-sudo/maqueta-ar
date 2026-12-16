@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lámina para imprimir</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #e7e5e1; color: #1d1d1d; }
+
+    .panel {
+      max-width: 210mm; margin: 20px auto; background: #fff; border-radius: 12px; padding: 16px 20px;
+      display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 0.92rem;
+    }
+    .panel input { font: inherit; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; width: 100%; }
+    .panel .acciones { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .panel button { appearance: none; border: 0; border-radius: 999px; padding: 10px 20px; font: inherit; font-weight: 600; background: #f2c14e; cursor: pointer; }
+    .panel small { color: #666; }
+
+    .hoja {
+      width: 210mm; height: 297mm; margin: 0 auto 40px; background: #fff; padding: 16mm 16mm 14mm;
+      display: flex; flex-direction: column; box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+    }
+    .cabecera h1 { margin: 0; font-size: 22pt; font-weight: 600; letter-spacing: 0.01em; }
+    .cabecera p { margin: 2mm 0 0; font-size: 11pt; color: #555; }
+    .marcador { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8mm 0; min-height: 0; }
+    .marcador img { max-width: 100%; max-height: 100%; display: block; }
+    .pie { display: flex; gap: 8mm; align-items: center; border-top: 0.3mm solid #ccc; padding-top: 6mm; }
+    .qr { width: 38mm; height: 38mm; flex: none; }
+    .qr svg { width: 100%; height: 100%; display: block; }
+    .pie ol { margin: 0; padding-left: 5mm; font-size: 11pt; line-height: 1.55; }
+    .pie .url { font-size: 8.5pt; color: #777; margin-top: 2mm; word-break: break-all; }
+
+    @media print {
+      body { background: #fff; }
+      .panel { display: none; }
+      .hoja { margin: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <label for="i-titulo">Título</label><input id="i-titulo" value="Maqueta en realidad aumentada" />
+    <label for="i-sub">Subtítulo</label><input id="i-sub" value="Proyecto de arquitectura" />
+    <label for="i-url">Dirección del QR</label><input id="i-url" />
+    <div class="acciones">
+      <button onclick="print()">Imprimir</button>
+      <small>Imprime al 100 % (sin «ajustar a página»), en papel mate si puedes: el brillo dificulta el reconocimiento.</small>
+    </div>
+  </div>
+
+  <main class="hoja">
+    <header class="cabecera">
+      <h1 id="t-titulo"></h1>
+      <p id="t-sub"></p>
+    </header>
+    <div class="marcador"><img id="img-marcador" src="marcador/marcador.png" alt="Imagen marcador" /></div>
+    <footer class="pie">
+      <div class="qr" id="qr"></div>
+      <div>
+        <ol>
+          <li>Escanea el código QR con la cámara del móvil.</li>
+          <li>Pulsa <b>Empezar</b> y permite el uso de la cámara.</li>
+          <li>Apunta a la imagen de arriba: aparecerá la maqueta.</li>
+        </ol>
+        <div class="url" id="t-url"></div>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    // Por defecto, el QR apunta a la página principal de esta misma web
+    $('i-url').value = new URL('./', location.href).href;
+
+    function actualizar() {
+      $('t-titulo').textContent = $('i-titulo').value;
+      $('t-sub').textContent = $('i-sub').value;
+      const url = $('i-url').value.trim();
+      $('t-url').textContent = url;
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    }
+    ['i-titulo', 'i-sub', 'i-url'].forEach((id) => $(id).addEventListener('input', actualizar));
+    actualizar();
+  </script>
+</body>
+</html>

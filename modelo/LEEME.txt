@@ -1,0 +1,4 @@
+Pon aquí tu modelo exportado en formato GLB con el nombre: edificio.glb
+
+Mientras no exista, el visor muestra un edificio provisional.
+Más detalles en LEEME.md, en la carpeta principal.

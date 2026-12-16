@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#111111" />
+  <title>Maqueta en realidad aumentada</title>
+  <style>
+    :root {
+      --fg: #fff;
+      --bg: rgba(17, 17, 17, 0.82);
+      --accent: #f2c14e;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #111; color: var(--fg);
+      touch-action: none; -webkit-user-select: none; user-select: none;
+    }
+    #escena { position: fixed; inset: 0; }
+
+    /* Pantalla de inicio */
+    #inicio {
+      position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px; padding: 32px 24px;
+      text-align: center; background: #111;
+    }
+    #inicio h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: 0.01em; }
+    #inicio p { margin: 0; max-width: 26rem; line-height: 1.45; color: #cfcfcf; }
+    #inicio .pasos { text-align: left; color: #cfcfcf; line-height: 1.6; margin: 0; padding-left: 1.2em; }
+    .boton {
+      appearance: none; border: 0; border-radius: 999px; padding: 14px 28px; font: inherit;
+      font-weight: 600; font-size: 1.05rem; background: var(--accent); color: #111; cursor: pointer;
+    }
+    .enlace { background: none; border: 0; color: #cfcfcf; font: inherit; text-decoration: underline; cursor: pointer; padding: 6px; }
+
+    /* Mensajes sobre la cámara */
+    #aviso {
+      position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+      z-index: 10; background: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 0.95rem;
+      max-width: calc(100% - 32px); text-align: center; pointer-events: none; transition: opacity 0.3s;
+    }
+    #aviso.oculto { opacity: 0; }
+
+    /* Marco de escaneo */
+    #marco {
+      position: fixed; z-index: 5; left: 50%; top: 50%; width: min(70vw, 70vh); aspect-ratio: 1;
+      transform: translate(-50%, -50%); pointer-events: none; transition: opacity 0.3s;
+    }
+    #marco::before, #marco::after, #marco span::before, #marco span::after {
+      content: ""; position: absolute; width: 44px; height: 44px; border: 4px solid var(--accent);
+    }
+    #marco::before { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; }
+    #marco::after { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 14px; }
+    #marco span::before { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 14px; }
+    #marco span::after { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; }
+    #marco.oculto { opacity: 0; }
+
+    /* Barra de controles */
+    #controles {
+      position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: none; justify-content: center; gap: 10px;
+      padding: 12px 12px calc(14px + env(safe-area-inset-bottom));
+    }
+    #controles.visible { display: flex; }
+    #controles button {
+      appearance: none; border: 0; border-radius: 999px; background: var(--bg); color: var(--fg);
+      font: inherit; font-size: 0.9rem; padding: 11px 16px; cursor: pointer; backdrop-filter: blur(6px);
+    }
+    #controles button[aria-pressed="true"] { background: var(--accent); color: #111; }
+
+    /* Ficha del proyecto */
+    #ficha {
+      position: fixed; z-index: 10; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px;
+      display: none; background: var(--bg); border-radius: 14px; padding: 12px 16px; backdrop-filter: blur(6px);
+    }
+    #ficha.visible { display: block; }
+    #ficha strong { display: block; font-size: 1rem; }
+    #ficha small { color: #cfcfcf; }
+
+    #error {
+      position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+      flex-direction: column; gap: 16px; padding: 32px; text-align: center; background: #111; line-height: 1.5;
+    }
+    #error.visible { display: flex; }
+
+    #cargando {
+      position: fixed; inset: 0; z-index: 15; display: none; align-items: center; justify-content: center; background: #111;
+    }
+    #cargando.visible { display: flex; }
+    .rueda { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #444; border-top-color: var(--accent); animation: gira 0.9s linear infinite; }
+    @keyframes gira { to { transform: rotate(360deg); } }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="escena"></div>
+
+  <section id="inicio">
+    <h1 id="titulo-inicio">Maqueta en realidad aumentada</h1>
+    <p id="subtitulo-inicio"></p>
+    <ol class="pasos">
+      <li>Pulsa <b>Empezar</b> y permite el uso de la cámara.</li>
+      <li>Apunta a la lámina impresa.</li>
+      <li>Gira la maqueta con un dedo; acércala o aléjala con dos.</li>
+    </ol>
+    <button class="boton" id="empezar">Empezar</button>
+    <button class="enlace" id="ver3d">Ver en 3D sin cámara</button>
+  </section>
+
+  <div id="cargando"><div class="rueda"></div></div>
+
+  <div id="marco" class="oculto"><span></span></div>
+  <div id="aviso" class="oculto"></div>
+
+  <div id="ficha"><strong id="titulo-ficha"></strong><small id="subtitulo-ficha"></small></div>
+
+  <nav id="controles">
+    <button id="b-girar" aria-pressed="false">Girar sola</button>
+    <button id="b-reiniciar">Reiniciar</button>
+    <button id="b-info" aria-pressed="true">Ficha</button>
+  </nav>
+
+  <div id="error"><p id="error-texto"></p><button class="boton" onclick="location.reload()">Reintentar</button></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =====================================================================
+    //  AJUSTES: cambia aquí lo que necesites
+    // =====================================================================
+    const AJUSTES = {
+      titulo: 'Maqueta en realidad aumentada',
+      subtitulo: 'Proyecto de arquitectura',
+      modelo: 'modelo/edificio.glb',      // tu modelo; si no existe se muestra uno provisional
+      marcador: 'marcador/targets.mind',  // se genera con compilar.html
+      tamano: 0.9,       // ancho de la maqueta respecto al ancho de la imagen impresa (1 = igual de ancha)
+      altura: 0,         // eleva la maqueta sobre la lámina (en anchos de imagen)
+      giroInicial: 0,    // grados, para orientar el edificio respecto a la lámina
+      zocalo: true,      // añade una base bajo el modelo, como en una maqueta física
+      colorZocalo: 0xd8c3a5,
+    };
+    // =====================================================================
+
+    const $ = (id) => document.getElementById(id);
+    const aviso = (texto) => {
+      $('aviso').textContent = texto || '';
+      $('aviso').classList.toggle('oculto', !texto);
+    };
+    const error = (texto) => {
+      $('error-texto').textContent = texto;
+      $('error').classList.add('visible');
+      $('cargando').classList.remove('visible');
+    };
+
+    document.title = AJUSTES.titulo;
+    $('titulo-inicio').textContent = AJUSTES.titulo;
+    $('subtitulo-inicio').textContent = AJUSTES.subtitulo;
+    $('titulo-ficha').textContent = AJUSTES.titulo;
+    $('subtitulo-ficha').textContent = AJUSTES.subtitulo;
+
+    // ---------------------------------------------------------------------
+    //  Modelo: carga el GLB o construye el edificio provisional.
+    //  Devuelve un objeto con Y hacia arriba, centrado, apoyado en y = 0
+    //  y con su mayor dimensión en planta igual a 1.
+    // ---------------------------------------------------------------------
+    async function cargarModelo() {
+      let modelo = null;
+      let provisional = false;
+      try {
+        const cargador = new GLTFLoader();
+        const draco = new DRACOLoader();
+        draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+        cargador.setDRACOLoader(draco);
+        const gltf = await cargador.loadAsync(AJUSTES.modelo);
+        modelo = gltf.scene;
+      } catch (e) {
+        console.info('No hay modelo en', AJUSTES.modelo, '→ se usa el provisional');
+        modelo = edificioProvisional();
+        provisional = true;
+      }
+
+      const contenedor = new THREE.Group();
+      contenedor.add(modelo);
+
+      // Normaliza tamaño y posición
+      const caja = new THREE.Box3().setFromObject(modelo);
+      const tam = caja.getSize(new THREE.Vector3());
+      const centro = caja.getCenter(new THREE.Vector3());
+      const escala = 1 / Math.max(tam.x, tam.z, 1e-6);
+      modelo.position.set(-centro.x, -caja.min.y, -centro.z);
+      const normalizado = new THREE.Group();
+      normalizado.add(contenedor);
+      contenedor.scale.setScalar(escala);
+      contenedor.rotation.y = THREE.MathUtils.degToRad(AJUSTES.giroInicial);
+
+      const anchoX = tam.x * escala, fondoZ = tam.z * escala;
+      if (AJUSTES.zocalo && !provisional) {
+        const margen = 0.08;
+        const base = new THREE.Mesh(
+          new THREE.BoxGeometry(anchoX + margen * 2, 0.03, fondoZ + margen * 2),
+          new THREE.MeshStandardMaterial({ color: AJUSTES.colorZocalo, roughness: 0.85 })
+        );
+        base.position.y = -0.015;
+        normalizado.add(base);
+      }
+
+      normalizado.traverse((o) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      });
+      return { objeto: normalizado, provisional };
+    }
+
+    function edificioProvisional() {
+      const g = new THREE.Group();
+      const blanco = new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: 0.7 });
+      const gris = new THREE.MeshStandardMaterial({ color: 0xcfcac2, roughness: 0.8 });
+      const vidrio = new THREE.MeshStandardMaterial({ color: 0x8fb3c9, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55 });
+      const madera = new THREE.MeshStandardMaterial({ color: 0xd8c3a5, roughness: 0.85 });
+      const verde = new THREE.MeshStandardMaterial({ color: 0x9db88a, roughness: 0.9 });
+      const caja = (w, h, d, mat, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y + h / 2, z);
+        g.add(m);
+        return m;
+      };
+
+      // Zócalo y urbanización
+      caja(1.2, 0.03, 0.9, madera, 0, -0.03, 0);
+      caja(1.2, 0.004, 0.12, gris, 0, 0, 0.36);
+      caja(0.12, 0.004, 0.66, gris, 0.5, 0, -0.06);
+
+      // Basamento
+      caja(0.62, 0.1, 0.4, blanco, -0.08, 0, -0.06);
+      caja(0.58, 0.08, 0.36, vidrio, -0.08, 0.1, -0.06);
+      caja(0.64, 0.012, 0.42, blanco, -0.08, 0.18, -0.06);
+
+      // Torre por plantas
+      const plantas = 7, h = 0.075;
+      for (let i = 0; i < plantas; i++) {
+        const y = 0.192 + i * h;
+        caja(0.26, h - 0.012, 0.22, vidrio, -0.2, y, -0.1);
+        caja(0.3, 0.012, 0.26, blanco, -0.2, y + h - 0.012, -0.1);
+      }
+      for (let k = -2; k <= 2; k++) caja(0.012, plantas * h, 0.012, blanco, -0.2 + k * 0.065, 0.192, 0.031);
+      caja(0.12, 0.05, 0.1, gris, -0.24, 0.192 + plantas * h, -0.12);
+
+      // Pabellón girado
+      const pab = new THREE.Group();
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.2), blanco); p1.position.y = 0.07;
+      const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.21), vidrio); p2.position.set(0, 0.045, 0.005);
+      const p3 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.015, 0.24), blanco); p3.position.y = 0.147;
+      p1.scale.set(1, 1, 0.8); p1.position.z = -0.02;
+      pab.add(p1, p2, p3);
+      pab.position.set(0.3, 0, 0.12); pab.rotation.y = -0.35;
+      g.add(pab);
+
+      // Árboles
+      const arboles = [[-0.5, 0.3], [-0.38, 0.3], [-0.26, 0.3], [-0.14, 0.3], [0.08, 0.3], [0.2, 0.3],
+                       [0.42, -0.3], [0.42, -0.15], [-0.5, -0.32], [0.2, -0.3], [-0.5, 0.1]];
+      for (const [x, z] of arboles) {
+        const tronco = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.05), gris);
+        tronco.position.set(x, 0.025, z);
+        const copa = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), verde);
+        copa.position.set(x, 0.07, z);
+        g.add(tronco, copa);
+      }
+      return g;
+    }
+
+    // ---------------------------------------------------------------------
+    //  Gestos: un dedo gira, dos dedos escalan, doble toque reinicia
+    // ---------------------------------------------------------------------
+    function activarGestos(elemento, giratorio, escalable) {
+      const punteros = new Map();
+      let distInicial = 0, escalaInicial = 1, ultimoToque = 0;
+      elemento.addEventListener('pointerdown', (e) => {
+        punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (punteros.size === 2) {
+          const [a, b] = [...punteros.values()];
+          distInicial = Math.hypot(a.x - b.x, a.y - b.y);
+          escalaInicial = escalable.scale.x;
+        }
+        const ahora = performance.now();
+        if (punteros.size === 1 && ahora - ultimoToque < 300) reiniciar();
+        ultimoToque = ahora;
+      });
+      elemento.addEventListener('pointermove', (e) => {
+        const previo = punteros.get(e.pointerId);
+        if (!previo) return;
+        const actual = { x: e.clientX, y: e.clientY };
+        if (punteros.size === 1) {
+          giratorio.rotation.y += (actual.x - previo.x) * 0.012;
+          estado.autoGiro = false; $('b-girar').setAttribute('aria-pressed', 'false');
+        }
+        punteros.set(e.pointerId, actual);
+        if (punteros.size === 2 && distInicial > 0) {
+          const [a, b] = [...punteros.values()];
+          const s = THREE.MathUtils.clamp(escalaInicial * Math.hypot(a.x - b.x, a.y - b.y) / distInicial, 0.3, 4);
+          escalable.scale.setScalar(s);
+        }
+      });
+      const fin = (e) => { punteros.delete(e.pointerId); if (punteros.size < 2) distInicial = 0; };
+      elemento.addEventListener('pointerup', fin);
+      elemento.addEventListener('pointercancel', fin);
+      elemento.addEventListener('pointerleave', fin);
+    }
+
+    const estado = { autoGiro: false, giratorio: null, escalable: null };
+    function reiniciar() {
+      if (!estado.giratorio) return;
+      estado.giratorio.rotation.y = 0;
+      estado.escalable.scale.setScalar(1);
+    }
+
+    function prepararControles() {
+      $('controles').classList.add('visible');
+      $('ficha').classList.add('visible');
+      $('b-girar').onclick = () => {
+        estado.autoGiro = !estado.autoGiro;
+        $('b-girar').setAttribute('aria-pressed', String(estado.autoGiro));
+      };
+      $('b-reiniciar').onclick = reiniciar;
+      $('b-info').onclick = () => {
+        const v = $('ficha').classList.toggle('visible');
+        $('b-info').setAttribute('aria-pressed', String(v));
+      };
+    }
+
+    // Grupo común: giratorio (gira en planta) > escalable > modelo
+    function montarJerarquia(modelo) {
+      const giratorio = new THREE.Group();
+      const escalable = new THREE.Group();
+      giratorio.add(escalable);
+      escalable.add(modelo);
+      estado.giratorio = giratorio;
+      estado.escalable = escalable;
+      return giratorio;
+    }
+
+    function luces(padre, rango) {
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.1);
+      const sol = new THREE.DirectionalLight(0xffffff, 2.2);
+      sol.position.set(0.8 * rango, 1.6 * rango, 1.0 * rango);
+      sol.castShadow = true;
+      sol.shadow.mapSize.set(2048, 2048);
+      sol.shadow.camera.left = -rango; sol.shadow.camera.right = rango;
+      sol.shadow.camera.top = rango; sol.shadow.camera.bottom = -rango;
+      sol.shadow.camera.near = 0.01; sol.shadow.camera.far = 6 * rango;
+      sol.shadow.bias = -0.0005;
+      sol.shadow.normalBias = 0.01;
+      padre.add(hemi, sol, sol.target);
+    }
+
+    function sueloDeSombra(rango) {
+      const suelo = new THREE.Mesh(
+        new THREE.PlaneGeometry(rango * 3, rango * 3),
+        new THREE.ShadowMaterial({ opacity: 0.28 })
+      );
+      suelo.rotation.x = -Math.PI / 2;
+      suelo.position.y = -0.031;
+      suelo.receiveShadow = true;
+      return suelo;
+    }
+
+    function prepararRenderer(renderer, scene) {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.0;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    }
+
+    // ---------------------------------------------------------------------
+    //  Modo realidad aumentada
+    // ---------------------------------------------------------------------
+    async function iniciarAR() {
+      if (!window.isSecureContext) {
+        error('La cámara solo funciona si la página se abre con https://. Abre la dirección publicada (GitHub Pages).');
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        error('Este navegador no permite usar la cámara. Prueba con Safari (iPhone) o Chrome (Android).');
+        return;
+      }
+      $('inicio').remove();
+      $('cargando').classList.add('visible');
+
+      let MindARThree;
+      try {
+        ({ MindARThree } = await import('mindar-image-three'));
+      } catch (e) {
+        error('No se pudo cargar la librería de realidad aumentada. Comprueba la conexión a internet.');
+        return;
+      }
+
+      const mindar = new MindARThree({
+        container: $('escena'),
+        imageTargetSrc: AJUSTES.marcador,
+        uiLoading: 'no', uiScanning: 'no', uiError: 'no',
+        filterMinCF: 0.0001, filterBeta: 0.001, // suaviza el temblor
+        warmupTolerance: 3, missTolerance: 8,
+      });
+      const { renderer, scene, camera } = mindar;
+      prepararRenderer(renderer, scene);
+
+      const { objeto, provisional } = await cargarModelo();
+      const ancla = mindar.addAnchor(0);
+
+      // En el ancla, la imagen ocupa el plano XY (ancho = 1) y Z sale de la lámina.
+      // Giramos para que la "Y arriba" del modelo apunte hacia fuera de la lámina.
+      const sobreLamina = new THREE.Group();
+      sobreLamina.rotation.x = Math.PI / 2;
+      sobreLamina.position.z = AJUSTES.altura;
+      const tam = new THREE.Group();
+      tam.scale.setScalar(AJUSTES.tamano);
+      tam.add(montarJerarquia(objeto));
+      tam.add(sueloDeSombra(0.8));
+      luces(tam, 0.8);
+      sobreLamina.add(tam);
+      ancla.group.add(sobreLamina);
+
+      activarGestos($('escena'), estado.giratorio, estado.escalable);
+
+      ancla.onTargetFound = () => {
+        $('marco').classList.add('oculto');
+        aviso(provisional ? 'Modelo provisional' : '');
+        setTimeout(() => aviso(''), 2500);
+      };
+      ancla.onTargetLost = () => {
+        $('marco').classList.remove('oculto');
+        aviso('Apunta a la lámina');
+      };
+
+      try {
+        await mindar.start();
+      } catch (e) {
+        console.error(e);
+        const nombre = e?.name || '';
+        if (nombre === 'NotAllowedError') error('Has bloqueado la cámara. Actívala en los ajustes del navegador para esta página y vuelve a intentarlo.');
+        else if (String(e).includes('targets') || String(e).includes('fetch')) error('No se encuentra el marcador (marcador/targets.mind). Créalo con compilar.html.');
+        else error('No se pudo iniciar la cámara: ' + (e?.message || e));
+        return;
+      }
+      $('cargando').classList.remove('visible');
+      $('marco').classList.remove('oculto');
+      aviso('Apunta a la lámina');
+      prepararControles();
+
+      const reloj = new THREE.Clock();
+      renderer.setAnimationLoop(() => {
+        const dt = reloj.getDelta();
+        if (estado.autoGiro) estado.giratorio.rotation.y += dt * 0.4;
+        renderer.render(scene, camera);
+      });
+    }
+
+    // ---------------------------------------------------------------------
+    //  Modo 3D sin cámara (para quien no tenga la lámina, y para pruebas)
+    // ---------------------------------------------------------------------
+    async function iniciar3D() {
+      $('inicio').remove();
+      $('cargando').classList.add('visible');
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      $('escena').appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xe9e6e1);
+      prepararRenderer(renderer, scene);
+      const camara = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 50);
+      camara.position.set(1.3, 1.0, 1.65);
+
+      const { objeto } = await cargarModelo();
+      scene.add(montarJerarquia(objeto));
+      const suelo = sueloDeSombra(1);
+      scene.add(suelo);
+      luces(scene, 1);
+
+      const orbita = new OrbitControls(camara, renderer.domElement);
+      orbita.target.set(0, 0.15, 0);
+      orbita.enableDamping = true;
+      orbita.minDistance = 0.3; orbita.maxDistance = 5;
+      orbita.maxPolarAngle = Math.PI / 2 - 0.05;
+      orbita.update();
+
+      addEventListener('resize', () => {
+        camara.aspect = innerWidth / innerHeight; camara.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+      $('cargando').classList.remove('visible');
+      prepararControles();
+      $('b-reiniciar').onclick = () => { reiniciar(); camara.position.set(1.3, 1.0, 1.65); orbita.target.set(0, 0.15, 0); };
+
+      const reloj = new THREE.Clock();
+      renderer.setAnimationLoop(() => {
+        const dt = reloj.getDelta();
+        if (estado.autoGiro) estado.giratorio.rotation.y += dt * 0.4;
+        orbita.update();
+        renderer.render(scene, camara);
+      });
+    }
+
+    $('empezar').onclick = iniciarAR;
+    $('ver3d').onclick = iniciar3D;
+    if (new URLSearchParams(location.search).get('modo') === '3d') iniciar3D();
+  </script>
+</body>
+</html>

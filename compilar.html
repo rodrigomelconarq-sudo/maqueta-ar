@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crear marcador</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; color: #1d1d1d; line-height: 1.5; }
+    h1 { font-size: 1.5rem; margin-top: 0; }
+    .zona { display: block; border: 2px dashed #bbb; border-radius: 14px; padding: 28px; text-align: center; cursor: pointer; background: #fafafa; }
+    .zona.encima { border-color: #d39b14; background: #fff8e6; }
+    .vista { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
+    .vista figure { margin: 0; }
+    .vista img, .vista canvas { width: 100%; border-radius: 8px; border: 1px solid #ddd; display: block; }
+    figcaption { font-size: 0.85rem; color: #666; margin-top: 6px; }
+    button { appearance: none; border: 0; border-radius: 999px; padding: 12px 22px; font: inherit; font-weight: 600; background: #f2c14e; cursor: pointer; }
+    button:disabled { opacity: 0.4; cursor: default; }
+    progress { width: 100%; height: 12px; }
+    .nota { background: #f3f1ec; border-radius: 10px; padding: 12px 16px; font-size: 0.93rem; }
+    .calidad { font-weight: 600; }
+    .bien { color: #2e7d32; } .regular { color: #b26a00; } .mal { color: #c62828; }
+    ol li { margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Crear el marcador de la lámina</h1>
+  <p>Elige la imagen que vas a imprimir (plano, render, logo…). Esta página la convierte en el archivo que usa el móvil para reconocerla. Todo ocurre en tu ordenador; la imagen no se envía a ningún sitio.</p>
+
+  <div class="nota">
+    <b>Qué imagen funciona mejor:</b> mucho detalle, buen contraste y formas que no se repitan (un plano con texto, cotas y mobiliario es ideal).
+    Evita fondos lisos, degradados suaves y patrones repetidos. No hace falta que sea cuadrada.
+  </div>
+  <p></p>
+
+  <label class="zona" id="zona">
+    <input type="file" id="archivo" accept="image/*" hidden />
+    Arrastra aquí la imagen o <u>pulsa para elegirla</u>
+  </label>
+
+  <div class="vista" id="vista" hidden>
+    <figure><img id="previa" alt="Imagen elegida" /><figcaption>Imagen elegida</figcaption></figure>
+    <figure><canvas id="puntos"></canvas><figcaption>Puntos que reconoce el móvil (más puntos repartidos = mejor)</figcaption></figure>
+  </div>
+
+  <p id="calidad" class="calidad"></p>
+  <p><button id="compilar" disabled>Crear marcador</button></p>
+  <progress id="progreso" value="0" max="100" hidden></progress>
+  <div id="resultado" hidden>
+    <p><b>Listo.</b> Se han descargado dos archivos: <code>targets.mind</code> y <code>marcador.png</code>.</p>
+    <ol>
+      <li>Copia los dos en la carpeta <code>marcador/</code> de la web, sustituyendo los que haya.</li>
+      <li>Sube los cambios a GitHub (mira la guía <code>LEEME.md</code>).</li>
+      <li>Abre <code>lamina.html</code> para imprimir la lámina con la imagen nueva.</li>
+    </ol>
+  </div>
+
+  <script type="module">
+    import { Compiler } from 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
+
+    const $ = (id) => document.getElementById(id);
+    let imagen = null;
+
+    const zona = $('zona');
+    zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('encima'); });
+    zona.addEventListener('dragleave', () => zona.classList.remove('encima'));
+    zona.addEventListener('drop', (e) => {
+      e.preventDefault(); zona.classList.remove('encima');
+      if (e.dataTransfer.files[0]) cargar(e.dataTransfer.files[0]);
+    });
+    $('archivo').addEventListener('change', (e) => e.target.files[0] && cargar(e.target.files[0]));
+
+    async function cargar(archivo) {
+      const url = URL.createObjectURL(archivo);
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      // Limita el tamaño: más grande no mejora el reconocimiento y tarda más
+      const max = 1200;
+      const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * f);
+      c.height = Math.round(img.naturalHeight * f);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const datos = c.toDataURL('image/png');
+      imagen = new Image();
+      imagen.src = datos;
+      await imagen.decode();
+      $('previa').src = datos;
+      $('vista').hidden = false;
+      $('resultado').hidden = true;
+      $('calidad').textContent = '';
+      $('compilar').disabled = false;
+      const p = $('puntos');
+      p.width = c.width; p.height = c.height;
+      p.getContext('2d').drawImage(c, 0, 0);
+    }
+
+    $('compilar').addEventListener('click', async () => {
+      if (!imagen) return;
+      $('compilar').disabled = true;
+      $('progreso').hidden = false;
+      $('progreso').value = 0;
+      const compilador = new Compiler();
+      const lista = await compilador.compileImageTargets([imagen], (p) => { $('progreso').value = p; });
+      const buffer = await compilador.exportData();
+
+      // Dibuja los puntos detectados y valora la calidad
+      // Puntos de detección del nivel de máxima resolución (en coordenadas de la imagen)
+      const nivel = lista[0].matchingData[0];
+      const pts = [...nivel.maximaPoints, ...nivel.minimaPoints];
+      const escala = $('puntos').width / nivel.width;
+      const ctx = $('puntos').getContext('2d');
+      ctx.drawImage(imagen, 0, 0, $('puntos').width, $('puntos').height);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, $('puntos').width, $('puntos').height);
+      ctx.fillStyle = '#ff3d00';
+      for (const pt of pts) { ctx.beginPath(); ctx.arc(pt.x * escala, pt.y * escala, 4, 0, Math.PI * 2); ctx.fill(); }
+      const n = pts.length;
+      const cal = $('calidad');
+      if (n >= 250) { cal.textContent = `Buena imagen (${n} puntos).`; cal.className = 'calidad bien'; }
+      else if (n >= 100) { cal.textContent = `Imagen aceptable (${n} puntos). Funcionará, pero con más detalle sería más estable.`; cal.className = 'calidad regular'; }
+      else { cal.textContent = `Pocos puntos (${n}). El móvil puede tener problemas para reconocerla; prueba con una imagen con más detalle y contraste.`; cal.className = 'calidad mal'; }
+
+      descargar(new Blob([buffer]), 'targets.mind');
+      const png = await (await fetch(imagen.src)).blob();
+      setTimeout(() => descargar(png, 'marcador.png'), 400);
+      $('progreso').hidden = true;
+      $('resultado').hidden = false;
+      $('compilar').disabled = false;
+    });
+
+    function descargar(blob, nombre) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = nombre;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+  </script>
+</body>
+</html>
