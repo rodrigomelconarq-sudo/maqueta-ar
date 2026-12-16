@@ -129,7 +129,12 @@
     <button id="b-info" aria-pressed="true">Ficha</button>
   </nav>
 
-  <div id="error"><p id="error-texto"></p><button class="boton" onclick="location.reload()">Reintentar</button></div>
+  <div id="error">
+    <p id="error-texto" style="white-space: pre-line; max-width: 26rem; margin: 0;"></p>
+    <button class="boton" onclick="location.reload()">Reintentar</button>
+    <button class="enlace" id="copiar-enlace">Copiar enlace</button>
+    <button class="enlace" onclick="location.href = location.pathname + '?modo=3d'">Ver en 3D sin cámara</button>
+  </div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -387,15 +392,63 @@
     // ---------------------------------------------------------------------
     //  Modo realidad aumentada
     // ---------------------------------------------------------------------
+    // Navegadores internos de otras apps (WhatsApp, Instagram, Claude, Gmail…): suelen bloquear la cámara
+    function navegadorDeOtraApp() {
+      const ua = navigator.userAgent;
+      if (/FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|LinkedInApp|GSA\/|Claude|; wv\)/i.test(ua)) return true;
+      const esIOS = /iPhone|iPad|iPod/.test(ua);
+      return esIOS && !/Safari\//.test(ua);
+    }
+
+    const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    const consejoNavegador = esIOS
+      ? 'Ábrela en Safari: pulsa los tres puntos o el icono de compartir y elige «Abrir en Safari», o copia el enlace y pégalo en Safari.'
+      : 'Ábrela en Chrome: pulsa los tres puntos y elige «Abrir en Chrome», o copia el enlace y pégalo en Chrome.';
+
+    function explicarErrorCamara(e) {
+      const nombre = e?.name || '';
+      if (navegadorDeOtraApp()) {
+        return 'Has abierto la página dentro de otra app, que no deja usar la cámara.\n\n' + consejoNavegador;
+      }
+      if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
+        return esIOS
+          ? 'La cámara está bloqueada para esta página.\n\nEn Safari pulsa «aA» en la barra de direcciones > Ajustes del sitio web > Cámara > Permitir. Si no aparece, ve a Ajustes del iPhone > Safari > Cámara > Preguntar. Luego pulsa Reintentar.'
+          : 'La cámara está bloqueada para esta página.\n\nEn Chrome pulsa el icono a la izquierda de la dirección > Permisos > Cámara > Permitir. Luego pulsa Reintentar.';
+      }
+      if (nombre === 'NotReadableError' || nombre === 'AbortError') {
+        return 'Otra app está usando la cámara. Ciérrala (videollamadas, cámara, Instagram…) y pulsa Reintentar.';
+      }
+      if (nombre === 'NotFoundError' || nombre === 'OverconstrainedError') {
+        return 'No se encuentra ninguna cámara en este dispositivo.';
+      }
+      return 'No se pudo usar la cámara (' + (nombre || 'error desconocido') + (e?.message ? ': ' + e.message : '') + ').\n\n' + consejoNavegador;
+    }
+
+    async function probarCamara() {
+      try {
+        const flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment' } });
+        flujo.getTracks().forEach((p) => p.stop());
+        return null;
+      } catch (e) {
+        console.error('getUserMedia', e);
+        return e || new Error('desconocido');
+      }
+    }
+
     async function iniciarAR() {
       if (!window.isSecureContext) {
         error('La cámara solo funciona si la página se abre con https://. Abre la dirección publicada (GitHub Pages).');
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
-        error('Este navegador no permite usar la cámara. Prueba con Safari (iPhone) o Chrome (Android).');
+        error(navegadorDeOtraApp()
+          ? 'Has abierto la página dentro de otra app, que no deja usar la cámara.\n\n' + consejoNavegador
+          : 'Este navegador no permite usar la cámara.\n\n' + consejoNavegador);
         return;
       }
+      // Pedimos la cámara nosotros primero para poder explicar el motivo si falla
+      const fallo = await probarCamara();
+      if (fallo) { error(explicarErrorCamara(fallo)); return; }
       $('inicio').remove();
       $('cargando').classList.add('visible');
 
@@ -449,10 +502,8 @@
         await mindar.start();
       } catch (e) {
         console.error(e);
-        const nombre = e?.name || '';
-        if (nombre === 'NotAllowedError') error('Has bloqueado la cámara. Actívala en los ajustes del navegador para esta página y vuelve a intentarlo.');
-        else if (String(e).includes('targets') || String(e).includes('fetch')) error('No se encuentra el marcador (marcador/targets.mind). Créalo con compilar.html.');
-        else error('No se pudo iniciar la cámara: ' + (e?.message || e));
+        if (e && (String(e).includes('targets') || String(e).includes('fetch'))) error('No se encuentra el marcador (marcador/targets.mind). Créalo con compilar.html.');
+        else error(explicarErrorCamara(e));
         return;
       }
       $('cargando').classList.remove('visible');
@@ -514,6 +565,11 @@
       });
     }
 
+    $('copiar-enlace').onclick = async () => {
+      const url = location.origin + location.pathname;
+      try { await navigator.clipboard.writeText(url); $('copiar-enlace').textContent = 'Enlace copiado'; }
+      catch { prompt('Copia este enlace:', url); }
+    };
     $('empezar').onclick = iniciarAR;
     $('ver3d').onclick = iniciar3D;
     if (new URLSearchParams(location.search).get('modo') === '3d') iniciar3D();
