@@ -162,10 +162,15 @@
       // Se pueden probar otros valores sin editar: index.html?minCF=0.001&beta=1000
       minCF: 0.001,
       beta: 1000,
+      // Estabilizador propio: suaviza los movimientos pequeños (temblor) y sigue
+      // al instante los grandes. 0 = sin estabilizar; más alto = más quieto.
+      // Se puede probar sin editar: index.html?estable=0
+      estable: 2,
     };
     const parametros = new URLSearchParams(location.search);
     if (parametros.has('minCF')) AJUSTES.minCF = Number(parametros.get('minCF'));
     if (parametros.has('beta')) AJUSTES.beta = Number(parametros.get('beta'));
+    if (parametros.has('estable')) AJUSTES.estable = Number(parametros.get('estable'));
     // =====================================================================
 
     const $ = (id) => document.getElementById(id);
@@ -495,7 +500,42 @@
       tam.add(sueloDeSombra(0.8));
       luces(tam, 0.8);
       sobreLamina.add(tam);
-      ancla.group.add(sobreLamina);
+
+      // La maqueta no cuelga directamente del ancla: un grupo "estable" copia
+      // su posición cada fotograma, suavizando el temblor (ver estabilizar()).
+      const estable = new THREE.Group();
+      estable.matrixAutoUpdate = false;
+      estable.visible = false;
+      estable.add(sobreLamina);
+      scene.add(estable);
+      window.__maqueta.estable = estable;
+      const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(), listo: false };
+      const objetivo = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+      const estabilizar = () => {
+        if (!ancla.visible) { estable.visible = false; pose.listo = false; return; }
+        ancla.group.updateWorldMatrix(true, false);
+        ancla.group.matrixWorld.decompose(objetivo.p, objetivo.q, objetivo.s);
+        // Posición y giro se suavizan por separado. La inclinación que calcula
+        // MindAR salta varios grados de un fotograma a otro aunque el móvil esté
+        // quieto, así que el giro necesita bastante más suavizado que la posición.
+        // Cuanto más se aleja lo mostrado de lo detectado, menos se suaviza, para
+        // que los movimientos grandes se sigan sin retraso apreciable.
+        let aPos = 1, aGiro = 1;
+        const k = AJUSTES.estable;
+        if (pose.listo && k > 0) {
+          const desplazamiento = objetivo.p.distanceTo(pose.p) / Math.max(objetivo.s.x, 1e-6); // en anchos de lámina
+          const giro = pose.q.angleTo(objetivo.q); // en radianes
+          aPos = THREE.MathUtils.clamp(0.12 / k + (desplazamiento / (0.05 * k)) ** 2, 0, 1);
+          aGiro = THREE.MathUtils.clamp(0.06 / k + (giro / (0.35 * k)) ** 2, 0, 1);
+        }
+        pose.p.lerp(objetivo.p, aPos);
+        pose.s.lerp(objetivo.s, aPos);
+        pose.q.slerp(objetivo.q, aGiro);
+        if (!pose.listo) { pose.p.copy(objetivo.p); pose.q.copy(objetivo.q); pose.s.copy(objetivo.s); pose.listo = true; }
+        estable.matrix.compose(pose.p, pose.q, pose.s);
+        estable.matrixWorldNeedsUpdate = true;
+        estable.visible = true;
+      };
 
       activarGestos($('escena'), estado.giratorio, estado.escalable);
 
@@ -526,6 +566,7 @@
       renderer.setAnimationLoop(() => {
         const dt = reloj.getDelta();
         if (estado.autoGiro) estado.giratorio.rotation.y += dt * 0.4;
+        estabilizar();
         renderer.render(scene, camera);
       });
     }
